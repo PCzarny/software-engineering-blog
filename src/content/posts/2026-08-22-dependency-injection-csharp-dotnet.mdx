@@ -1,0 +1,147 @@
+---
+title: "Dependency Injection in C# and .NET"
+description: "A practical guide to DI in C# — constructor injection, primary constructors, the built-in .NET DI container, and lifetimes explained with code examples."
+tags:
+  - csharp
+  - dotnet
+  - dependency-injection
+  - architecture
+createdAt: "2026-08-22T12:00:00+02:00"
+lastUpdatedAt: "2026-08-22T12:00:00+02:00"
+---
+
+# Dependency Injection in C# and .NET
+
+Dependency Injection (DI) is a design pattern where a class receives its dependencies from the outside rather than creating them itself. This keeps your code loosely coupled, testable, and easy to swap out.
+
+The core rule: **depend on abstractions (interfaces), not concrete implementations.**
+
+---
+
+## Classic Constructor Injection
+
+The most common approach — declare all dependencies as constructor parameters and assign them to private readonly fields.
+
+```csharp
+public interface ILogger { void Log(string message); }
+public interface IEmailService { Task SendAsync(string to, string subject, string body); }
+public interface IUserRepository { Task SaveAsync(User user); }
+
+public class UserService
+{
+    private readonly IUserRepository _userRepository;
+    private readonly IEmailService _emailService;
+    private readonly ILogger _logger;
+
+    public UserService(
+        IUserRepository userRepository,
+        IEmailService emailService,
+        ILogger logger)
+    {
+        _userRepository = userRepository ?? throw new ArgumentNullException(nameof(userRepository));
+        _emailService   = emailService   ?? throw new ArgumentNullException(nameof(emailService));
+        _logger         = logger         ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    public async Task RegisterUserAsync(User user)
+    {
+        _logger.Log($"Registering user {user.Email}");
+        await _userRepository.SaveAsync(user);
+        await _emailService.SendAsync(user.Email, "Welcome!", "Thanks for signing up.");
+        _logger.Log($"User {user.Email} registered successfully");
+    }
+}
+```
+
+---
+
+## Primary Constructor Syntax (C# 12 / .NET 8+)
+
+C# 12 introduced **primary constructors** — parameters declared directly after the class name, removing all the boilerplate.
+
+```csharp
+public class UserService(
+    IUserRepository userRepository,
+    IEmailService emailService,
+    ILogger logger)
+{
+    public async Task RegisterUserAsync(User user)
+    {
+        logger.Log($"Registering user {user.Email}");
+        await userRepository.SaveAsync(user);
+        await emailService.SendAsync(user.Email, "Welcome!", "Thanks for signing up.");
+        logger.Log($"User {user.Email} registered successfully");
+    }
+}
+```
+
+The parameters (`userRepository`, `emailService`, `logger`) are available anywhere in the class body — no field assignment needed.
+
+If you still want null-checking, you can assign to a field in an initializer:
+
+```csharp
+public class UserService(IUserRepository userRepository, IEmailService emailService, ILogger logger)
+{
+    private readonly IUserRepository _userRepository =
+        userRepository ?? throw new ArgumentNullException(nameof(userRepository));
+
+    // rest of the class uses _userRepository, emailService, logger
+}
+```
+
+---
+
+## Sealed Classes and DI
+
+In DI-heavy codebases you'll often see `sealed` on concrete service classes:
+
+```csharp
+public sealed class UserService(
+    IUserRepository userRepository,
+    IEmailService emailService,
+    ILogger logger)
+{
+    // ...
+}
+```
+
+`sealed` prevents anyone from subclassing `UserService`. The intended extension point is the **interface** (`IUserService`), not the class itself. It also enables JIT optimizations since there are no possible subclasses.
+
+> ⚠️ Some mocking libraries (like Moq) can't mock sealed classes — but if you always mock the interface in tests, this is never an issue.
+
+---
+
+## Registering with the .NET DI Container
+
+```csharp
+// Program.cs
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddSingleton<ILogger, ConsoleLogger>();
+builder.Services.AddScoped<UserService>();
+
+var app = builder.Build();
+```
+
+---
+
+## Lifetimes
+
+Choosing the right lifetime is critical — injecting a shorter-lived dependency into a longer-lived one causes bugs.
+
+| Lifetime | Created | Use for |
+|---|---|---|
+| `Singleton` | Once, for the entire app lifetime | Stateless shared services, caches, loggers |
+| `Scoped` | Once per request (or scope) | DB contexts, per-request services |
+| `Transient` | Every time it's requested | Lightweight, stateless utilities |
+
+---
+
+## Why DI?
+
+- **Testability** — inject mocks or fakes in unit tests without changing production code.
+- **Flexibility** — swap `ConsoleLogger` for `FileLogger` by changing one registration line.
+- **Clarity** — a class's dependencies are explicit in its constructor, not hidden inside method bodies.
+- **Polymorphism** — the container resolves the correct implementation at runtime, just like calling a `virtual` method on a base type.

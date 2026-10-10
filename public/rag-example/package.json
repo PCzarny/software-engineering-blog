@@ -1,0 +1,12 @@
+{
+  "name": "rag-example",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node rag-full.js"
+  },
+  "dependencies": {
+    "openai": "^4.0.0",
+    "pg": "^8.11.0"
+  }
+}

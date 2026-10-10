@@ -1,0 +1,103 @@
+---
+title: "AbortController in Node.js"
+description: "A compact guide to canceling async work in Node.js with AbortController, timeout signals, and AbortError handling"
+tags:
+  - nodejs
+  - async
+  - abortcontroller
+  - javascript
+createdAt: "2026-08-15T12:00:00+02:00"
+lastUpdatedAt: "2026-08-15T23:52:37+02:00"
+---
+
+# AbortController in Node.js
+
+`AbortController` gives async work a stop button.
+
+## Core pattern
+
+```js
+const controller = new AbortController();
+const { signal } = controller;
+
+try {
+  await fetch("https://example.com", { signal });
+} catch (err) {
+  if (err.name === "AbortError") {
+    console.log("Cancelled");
+  }
+}
+```
+
+Call `controller.abort()` from a timeout, user action, or shutdown hook.
+
+## Timeout and combine
+
+```js
+await fetch("https://example.com", {
+  signal: AbortSignal.timeout(3000),
+});
+```
+
+```js
+const userAbort = new AbortController();
+const timeout = AbortSignal.timeout(3000);
+const signal = AbortSignal.any([userAbort.signal, timeout]);
+
+await fetch("https://example.com", { signal });
+```
+
+## Abortable function
+
+Pass a signal into your own async function:
+
+```js
+import { setTimeout as delay } from "node:timers/promises";
+
+async function loadReport(signal) {
+  if (signal.aborted) throw new Error("Already aborted");
+
+  await delay(2000, null, { signal });
+  return "report ready";
+}
+
+const controller = new AbortController();
+const promise = loadReport(controller.signal).catch((err) => {
+  if (err.name === "AbortError") console.log("Stopped");
+});
+controller.abort();
+```
+
+## Other APIs
+
+`timers/promises`, `stream.pipeline()`, and `child_process.spawn()` also accept signals.
+
+```js
+import { pipeline } from "node:stream/promises";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+
+const ac = new AbortController();
+
+await pipeline(
+  fs.createReadStream("input.txt"),
+  fs.createWriteStream("output.txt"),
+  { signal: ac.signal }
+);
+
+spawn("grep", ["node"], { signal: ac.signal });
+```
+
+```js
+import { setTimeout as delay } from "node:timers/promises";
+
+await delay(10_000, null, { signal: ac.signal }).catch((err) => {
+  if (err.name === "AbortError") console.log("Stopped");
+});
+```
+
+That is the whole pattern: pass a signal, abort when needed, handle the cancellation error.
+
+## Origin
+
+Based on the original post [Understanding AbortController in Node.js](https://betterstack.com/community/guides/scaling-nodejs/understanding-abortcontroller/) from Better Stack.

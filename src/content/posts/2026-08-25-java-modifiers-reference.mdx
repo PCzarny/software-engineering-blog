@@ -1,0 +1,212 @@
+---
+title: "Java Modifiers Reference"
+description: "A concise reference to Java access, inheritance, class, and member modifiers, including sealed, permits, non-sealed, and final."
+tags:
+  - java
+  - reference
+  - oop
+  - modifiers
+createdAt: "2026-08-25T21:54:07+02:00"
+lastUpdatedAt: "2026-08-25T22:06:19+02:00"
+---
+
+# Java Modifiers Reference
+
+Modifiers change who can access a type or member, whether a type can be inherited, or how a member behaves. This reference focuses on the modifiers most commonly used in everyday Java code.
+
+## Access Modifiers
+
+| Modifier | Meaning |
+|---|---|
+| `public` | Accessible from any package |
+| `protected` | Accessible in the same package and in subclasses |
+| `private` | Accessible only inside the declaring class |
+| *(no modifier)* | Package-private; accessible only in the same package |
+
+```java
+public class Account {
+    public String owner;
+    protected int points;
+    private String pin;
+    String branch; // package-private
+}
+```
+
+Top-level classes can be `public` or package-private. `private` and `protected` are available for nested classes and members.
+
+## Inheritance Modifiers
+
+### `final`
+
+`final` prevents further changes:
+
+- A `final` class cannot be extended.
+- A `final` method cannot be overridden.
+- A `final` variable can be assigned only once.
+
+```java
+final class Receipt {}
+
+class Order {
+    final String id = "A-1";
+    final void print() {}
+}
+```
+
+### `sealed`
+
+`sealed` restricts which classes or interfaces may directly extend or implement a type. The allowed types are listed with `permits`.
+
+```java
+sealed interface Payment permits CardPayment, CashPayment {}
+```
+
+Every permitted direct subclass must be declared `final`, `sealed`, or `non-sealed`.
+
+### `permits`
+
+`permits` names the only classes allowed to directly extend or implement a sealed type. It is not used independently.
+
+```java
+sealed class Shape permits Circle {}
+final class Circle extends Shape {}
+```
+
+The permitted types must be in the same named module, or in the same package when using the unnamed module.
+
+### `non-sealed`
+
+`non-sealed` reopens inheritance for one branch of a sealed hierarchy. Any class may extend that branch.
+
+```java
+sealed interface Message permits TextMessage {}
+non-sealed class TextMessage implements Message {}
+class ChatMessage extends TextMessage {}
+```
+
+### `sealed` vs `final`
+
+| Modifier | Inheritance behavior |
+|---|---|
+| `final` | Allows no subclasses |
+| `sealed` | Allows only explicitly permitted subclasses |
+| `non-sealed` | Allows unrestricted subclasses in a sealed hierarchy |
+
+Use `final` when a type should be closed. Use `sealed` when a type should have a controlled, known set of variants.
+
+### `@Override`
+
+`@Override` is an annotation, not a modifier. It tells the compiler that a method is intended to override an inherited method.
+
+```java
+class Animal {
+    void speak() { System.out.println("Animal"); }
+}
+
+class Dog extends Animal {
+    @Override
+    void speak() { System.out.println("Dog"); }
+}
+```
+
+The annotation can be omitted and polymorphism still works if the method signature matches:
+
+```java
+Animal animal = new Dog();
+animal.speak(); // Dog
+```
+
+Using `@Override` is recommended because the compiler catches typos or accidental signature changes. Without it, a method such as `speek()` would be treated as a new method instead of an override.
+
+## Abstract and Static Modifiers
+
+| Modifier | Meaning | Example |
+|---|---|---|
+| `abstract` | Declares an incomplete type or member that must be implemented by a subclass | `abstract void draw();` |
+| `static` | Belongs to the class rather than an instance | `static int count;` |
+
+```java
+abstract class Shape {
+    abstract double area();
+    static String category = "geometry";
+}
+```
+
+An abstract class cannot be instantiated directly. A static member is accessed through the class, for example `Shape.category`.
+
+## Other Common Modifiers
+
+### `default`
+
+Provides an implementation for an interface method.
+
+```java
+interface Loggable {
+    default void log() { System.out.println("log"); }
+}
+```
+
+### `synchronized`
+
+Allows only one thread at a time to execute a synchronized method or block for the same lock.
+
+```java
+public synchronized void increment() { count++; }
+```
+
+### `volatile`
+
+Tells the JVM that reads and writes to a field must be visible across threads. It does not make compound operations, such as `count++`, atomic.
+
+```java
+private volatile boolean running;
+```
+
+### `transient`
+
+Excludes a field from default Java serialization.
+
+```java
+private transient String sessionToken;
+```
+
+### `native`
+
+Declares a method implemented outside Java, commonly through the Java Native Interface (JNI).
+
+```java
+public native long nativeValue();
+```
+
+### `strictfp`
+
+Historically forced strict floating-point behavior. Since Java 17, floating-point expressions are always strict, so `strictfp` is generally unnecessary and discouraged.
+
+```java
+strictfp class Calculator {}
+```
+
+## Modifier Combinations
+
+Modifiers can be combined when their rules do not conflict:
+
+```java
+public static final int MAX_RETRIES = 3;
+public abstract class Repository {}
+public sealed interface Result permits Success, Failure {}
+```
+
+Some combinations are invalid. For example, a class cannot be both `abstract` and `final`: `abstract` requires subclasses, while `final` forbids them.
+
+## Quick Reference
+
+| Modifier | Main question it answers |
+|---|---|
+| Access modifiers | Who can access it? |
+| `final` | Can it be changed or extended? |
+| `sealed` / `permits` / `non-sealed` | Which inheritance paths are allowed? |
+| `abstract` | Must a subclass provide an implementation? |
+| `static` | Does it belong to the class or an instance? |
+| `synchronized` | How is concurrent access controlled? |
+| `volatile` | How are field updates made visible across threads? |
+| `transient` | Should the field be skipped by default serialization? |

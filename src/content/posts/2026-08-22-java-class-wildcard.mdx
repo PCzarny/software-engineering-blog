@@ -1,0 +1,134 @@
+---
+title: "Java's Class<?> Explained"
+description: "What Class<?> means in Java, how it differs from Class<T> and raw Class, and when to use each — with a TypeScript analogy."
+tags:
+  - java
+  - generics
+  - reflection
+createdAt: "2026-08-22T12:00:00+02:00"
+lastUpdatedAt: "2026-08-22T12:00:00+02:00"
+---
+
+# Java's `Class<?>` Explained
+
+## What it means
+
+```java
+Class<?>
+```
+
+- **`Class`** — a built-in Java type that represents another type as a runtime value. Every class in Java has a corresponding `Class` object.
+- **`<?>`** — a wildcard generic meaning "a `Class` of any type" — you don't know or care which.
+
+In short: `Class<?>` is **a type's blueprint held as a value**.
+
+---
+
+## Getting a `Class` object
+
+```java
+// From the type directly — compile time
+Class<String>  c1 = String.class;
+Class<Integer> c2 = Integer.class;
+Class<?>       c3 = String.class;  // wildcard — don't care about the exact type
+
+// From an instance — runtime
+String s = "hello";
+Class<?> c = s.getClass(); // returns the runtime type
+```
+
+---
+
+## Why it exists — Reflection
+
+`Class<?>` is the entry point to **Java reflection**: inspecting and manipulating types at runtime.
+
+```java
+Class<?> clazz = String.class;
+
+clazz.getName();            // "java.lang.String"
+clazz.getSimpleName();      // "String"
+clazz.getMethods();         // all public methods
+clazz.getDeclaredFields();  // all fields
+clazz.getInterfaces();      // interfaces it implements
+```
+
+This is the foundation of frameworks like Spring, Hibernate, and JUnit.
+
+---
+
+## `Class<?>` vs `Class<T>` vs raw `Class`
+
+```java
+// Raw Class — pre-generics style, avoid in modern code
+Class raw = String.class;
+
+// Class<?> — accepts any class, no type-safe return value needed
+public void printClassName(Class<?> clazz) {
+    System.out.println(clazz.getSimpleName());
+}
+
+printClassName(String.class);   // "String"
+printClassName(Integer.class);  // "Integer"
+
+// Class<T> — the type flows through, return values are type-safe
+public <T> T create(Class<T> clazz) throws Exception {
+    return clazz.getDeclaredConstructor().newInstance();
+}
+
+String s = create(String.class); // no cast needed
+```
+
+**Rule of thumb:**
+- Use `Class<T>` in generic methods where you need the type information to flow through to the return value.
+- Use `Class<?>` when you just need to accept any class without type-safe returns.
+- Avoid raw `Class` — it bypasses the type system.
+
+---
+
+## Realistic example
+
+This pattern is at the heart of how Spring creates beans:
+
+```java
+public <T> T getInstance(Class<T> clazz) {
+    try {
+        return clazz.getDeclaredConstructor().newInstance();
+    } catch (Exception e) {
+        throw new RuntimeException("Could not instantiate " + clazz.getName(), e);
+    }
+}
+
+MyService service = getInstance(MyService.class);
+```
+
+---
+
+## TypeScript analogy
+
+There's no direct equivalent in TypeScript, but passing a constructor reference is conceptually similar:
+
+```ts
+// TypeScript — constructor reference
+function create<T>(ctor: new () => T): T {
+    return new ctor();
+}
+```
+
+```java
+// Java equivalent
+public <T> T create(Class<T> clazz) throws Exception {
+    return clazz.getDeclaredConstructor().newInstance();
+}
+```
+
+---
+
+## Quick reference
+
+| Expression | Means |
+|---|---|
+| `String.class` | the `Class` object representing `String` |
+| `Class<String>` | a variable holding `String`'s class object |
+| `Class<?>` | a variable holding *any* class object |
+| `Class<T>` | a generic — the class object for whatever `T` is |

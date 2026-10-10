@@ -1,0 +1,179 @@
+---
+title: "#nullable enable in C#"
+description: "How nullable reference types, warnings, and the #nullable directive work together"
+createdAt: "2026-07-04T10:00:00+02:00"
+lastUpdatedAt: "2026-07-04T10:00:00+02:00"
+tags:
+  - csharp
+  - dotnet
+  - nullable
+---
+
+# `#nullable enable` in C#
+
+`#nullable enable` turns on nullable reference type analysis for the current file, and that changes how the compiler treats reference types like `string`, `object`, or `User`.
+
+The short version:
+
+- `string` means "this should not be null"
+- `string?` means "this may be null"
+- the compiler warns when your code might violate that contract
+- runtime behavior does not change unless you add your own checks
+
+## Why it exists
+
+Before nullable reference types, `string` could still hold `null`, and the compiler would not help much. That made null bugs easy to miss.
+
+With nullable analysis enabled, the compiler starts tracking flow:
+
+- if a value can be null, you must handle it
+- if you promise a value is non-null, the compiler expects you to keep that promise
+- warnings help you catch mistakes before runtime
+
+## Enabling it
+
+You can enable nullable analysis at the file level:
+
+```csharp
+#nullable enable
+
+string name = GetName();
+string? nickname = GetNickname();
+```
+
+Or for the whole project in the `.csproj` file:
+
+```xml
+<PropertyGroup>
+  <Nullable>enable</Nullable>
+</PropertyGroup>
+```
+
+Project-wide is usually the better default because it keeps behavior consistent across files.
+
+## What the compiler checks
+
+### Non-nullable reference types
+
+If a variable is declared as non-nullable, the compiler assumes it should never be `null`.
+
+```csharp
+#nullable enable
+
+string title = null; // warning
+```
+
+The warning is the important part. The code may still compile, but the compiler is telling you the assignment breaks the contract.
+
+### Nullable reference types
+
+Use `?` when null is a valid state:
+
+```csharp
+#nullable enable
+
+string? middleName = GetMiddleName();
+
+if (middleName is not null)
+{
+    Console.WriteLine(middleName.Length);
+}
+```
+
+After the null check, the compiler knows `middleName` is safe to use.
+
+## Common patterns
+
+### Guard clauses
+
+```csharp
+#nullable enable
+
+public static string NormalizeName(string? input)
+{
+    if (string.IsNullOrWhiteSpace(input))
+        return "Unknown";
+
+    return input.Trim();
+}
+```
+
+The guard turns an uncertain value into a safe one.
+
+### Pattern matching
+
+```csharp
+#nullable enable
+
+if (customer is { Email: not null })
+{
+    SendEmail(customer.Email);
+}
+```
+
+This is often cleaner than nested `if` statements.
+
+### Returning nullable values
+
+```csharp
+#nullable enable
+
+public User? FindUser(int id)
+{
+    return users.FirstOrDefault(u => u.Id == id);
+}
+```
+
+The caller now has to deal with the possibility that no user exists.
+
+## The null-forgiving operator
+
+The `!` operator tells the compiler: "I know this is not null."
+
+```csharp
+#nullable enable
+
+string name = GetPossiblyNullName()!;
+```
+
+Use it sparingly. It suppresses warnings, but it does not make the value actually safe. If your assumption is wrong, you can still get a runtime exception.
+
+Good uses are usually limited to cases where:
+
+- a framework guarantees initialization
+- a value is set indirectly and the compiler cannot see it
+- you have a proven invariant and want to document it
+
+## Disabling and restoring
+
+You can turn nullable analysis off and on inside a file:
+
+```csharp
+#nullable disable
+
+string legacyValue = null;
+
+#nullable restore
+```
+
+This is useful when migrating older code incrementally.
+
+## Migration tips
+
+If you are introducing nullable reference types into an existing codebase, a gradual approach works best:
+
+1. Enable nullable warnings in one project or folder first
+2. Fix obvious null issues before suppressing anything
+3. Add `?` where null is genuinely allowed
+4. Use `!` only when you can justify it clearly
+5. Prefer making APIs explicit instead of relying on implicit conventions
+
+## Rule of thumb
+
+When you read a type in nullable-enabled code, ask:
+
+- can this be null?
+- if yes, where is it checked?
+- if no, what guarantees that it is never null?
+
+That mental model is the real value of `#nullable enable`: it makes nullability part of the type system instead of a hidden assumption.

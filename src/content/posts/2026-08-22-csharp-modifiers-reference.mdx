@@ -1,0 +1,199 @@
+---
+title: "C# Modifiers Reference — Access, Inheritance, and Member"
+description: "A complete guide to C# modifiers split into three categories: access modifiers, inheritance/override modifiers, and member modifiers — each with code examples showing real behavior."
+tags:
+  - csharp
+  - dotnet
+  - reference
+  - oop
+createdAt: "2026-08-22T12:00:00+02:00"
+lastUpdatedAt: "2026-08-22T12:00:00+02:00"
+---
+
+# C# Modifiers Reference
+
+C# modifiers fall into three distinct categories. A useful mental model:
+
+- **Access modifiers** → *Who is allowed to call/see this?*
+- **Inheritance modifiers** → *Can this be extended, replaced, or instantiated?*
+- **Member modifiers** → *How does this field/method/property behave?*
+
+---
+
+## Access Modifiers
+
+| Keyword | Description |
+|---|---|
+| `public` | Accessible from anywhere |
+| `private` | Accessible only within the containing type |
+| `protected` | Accessible within the containing type and derived classes |
+| `internal` | Accessible only within the same assembly |
+| `protected internal` | Accessible within same assembly OR derived classes (any assembly) |
+| `private protected` | Accessible within same assembly AND derived classes only |
+| `file` | Accessible only within the same source file (C# 11+) |
+
+```csharp
+public class Account
+{
+    public decimal Balance;        // anyone can access
+    private decimal _pin;          // only Account itself
+    protected string Owner;        // Account + derived classes
+    internal string BranchCode;    // only code in the same assembly
+
+    public void SetPin(decimal pin) => _pin = pin; // ✅ same class — OK
+}
+
+public class SavingsAccount : Account
+{
+    public void ShowOwner()
+    {
+        Console.WriteLine(Owner);     // ✅ protected — accessible in derived class
+        // Console.WriteLine(_pin);   // ❌ private — not visible here
+    }
+}
+
+class Test
+{
+    void Run()
+    {
+        var acc = new Account();
+        acc.Balance = 100;             // ✅ public
+        // acc._pin = 1234;            // ❌ private
+        // acc.Owner = "Sam";          // ❌ protected — outside class hierarchy
+        acc.BranchCode = "NY01";       // ✅ internal — same assembly
+    }
+}
+```
+
+---
+
+## Inheritance / Override Modifiers
+
+| Keyword | Description |
+|---|---|
+| `sealed` | Cannot be inherited (class) or further overridden (member) |
+| `abstract` | No implementation; must be overridden; class can't be instantiated |
+| `virtual` | Has a default implementation; derived class may override |
+| `override` | Replaces a `virtual`/`abstract` member from the base class |
+| `new` | Hides (not overrides) an inherited member with the same name |
+| `partial` | Splits a type definition across multiple files |
+| `static` | Type/member belongs to the type itself; can't instantiate or inherit |
+
+### `virtual` vs `abstract` — a key distinction
+
+- **`virtual`** — provides a default implementation. Derived classes *may* override it.
+- **`abstract`** — no body at all. Every derived class *must* override it. The containing class must also be `abstract` and cannot be instantiated directly.
+
+```csharp
+public abstract class Shape
+{
+    public virtual void Describe() => Console.WriteLine("I am a shape"); // optional to override
+    public abstract double GetArea();                                    // forced to override
+}
+
+public sealed class Circle : Shape
+{
+    public double Radius { get; set; }
+    public override void Describe() => Console.WriteLine("I am a circle"); // overrides virtual
+    public override double GetArea() => Math.PI * Radius * Radius;        // fulfills abstract
+}
+
+// public class Hexagon : Circle { } // ❌ Circle is sealed — can't inherit
+
+public class Animal
+{
+    public void Speak() => Console.WriteLine("Animal sound");
+}
+
+public class Dog : Animal
+{
+    public new void Speak() => Console.WriteLine("Bark"); // hides, doesn't override
+}
+
+class Test
+{
+    void Run()
+    {
+        // new Shape();      // ❌ abstract — can't instantiate
+        Shape s = new Circle { Radius = 2 };
+        s.Describe();        // "I am a circle" — virtual dispatch picks the override
+        Console.WriteLine(s.GetArea());
+
+        Animal a = new Dog();
+        a.Speak();           // "Animal sound" — 'new' hides, so base method runs
+        ((Dog)a).Speak();    // "Bark" — only visible through a Dog-typed reference
+    }
+}
+```
+
+### Why `virtual` matters — polymorphism
+
+Without `virtual`, you can't use `override` at all. Your only option is `new`, which merely **hides** the base member. This breaks polymorphism — a base-typed reference always calls the base method, even when holding a derived object.
+
+`virtual` + `override` ensures the runtime calls the *correct derived version* regardless of the declared type of the variable. This is the same mechanism behind interface-based DI: the container injects the right implementation and it's called transparently.
+
+---
+
+## Member Modifiers
+
+| Keyword | Description |
+|---|---|
+| `static` | Belongs to the type, not an instance |
+| `readonly` | Can only be assigned at declaration or in the constructor |
+| `const` | Compile-time constant; must be assigned at declaration |
+| `volatile` | Field may be modified by multiple threads; disables certain compiler optimizations |
+| `async` | Marks a method as asynchronous, enabling `await` inside it |
+| `extern` | Method is implemented externally (e.g. unmanaged/native code) |
+| `unsafe` | Allows pointer operations |
+| `required` | Property/field must be set during object initialization (C# 11+) |
+| `init` | Property can only be set during object initialization |
+
+```csharp
+public class Config
+{
+    public static int InstanceCount;            // shared across all instances
+    public readonly Guid Id;                    // set once, in constructor
+    public const double Version = 1.0;          // fixed at compile time
+
+    public required string Name { get; init; }  // must be set, only at init
+
+    public Config()
+    {
+        Id = Guid.NewGuid();   // ✅ allowed — inside constructor
+        InstanceCount++;       // shared counter increments for every instance
+    }
+
+    public async Task LoadAsync()
+    {
+        await Task.Delay(100); // async enables await inside the method
+        Console.WriteLine("Loaded");
+    }
+}
+
+class Test
+{
+    void Run()
+    {
+        var c1 = new Config { Name = "First" };  // ✅ required + init satisfied
+        var c2 = new Config { Name = "Second" };
+        // c1.Name = "Changed";                  // ❌ init-only — can't set after construction
+        // var bad = new Config();               // ❌ Name is required
+
+        Console.WriteLine(Config.InstanceCount); // 2 — static, shared by all instances
+        Console.WriteLine(Config.Version);       // 1.0 — const, compile-time value
+    }
+}
+```
+
+---
+
+## Quick Reference Summary
+
+| Category | Question it answers |
+|---|---|
+| Access modifiers | Who can see or call this? |
+| Inheritance modifiers | Can this be extended, overridden, or instantiated? |
+| Member modifiers | How does this field or method behave at runtime? |
+
+The three categories are orthogonal — you regularly combine them:
+`public sealed override async Task LoadAsync()` is a perfectly valid method signature using one modifier from each category.

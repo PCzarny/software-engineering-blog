@@ -1,0 +1,519 @@
+---
+title: "C# / .NET Cheat Sheet"
+description: "A practical cheat sheet covering common C# syntax, configuration basics, and how .NET solutions and projects differ"
+tags:
+  - csharp
+  - dotnet
+  - cheatsheet
+createdAt: "2026-08-21T10:00:00+02:00"
+lastUpdatedAt: "2026-08-25T22:12:00+02:00"
+---
+
+# C# / .NET Cheat Sheet
+
+## `out var`
+
+`out var` lets you declare an output variable inline when calling a method that uses `out`.
+
+```csharp
+if (int.TryParse("42", out var number))
+{
+    Console.WriteLine(number);
+}
+```
+
+This is the same as writing:
+
+```csharp
+int number;
+if (int.TryParse("42", out number))
+{
+    Console.WriteLine(number);
+}
+```
+
+Use `out var` when the variable is only needed for that specific call or when it makes the code easier to read.
+
+## `async` and `await`
+
+Use `async` and `await` for operations that spend time waiting, such as HTTP requests, database calls, or file access.
+
+```csharp
+public async Task<string> GetPageAsync(HttpClient client, string url)
+{
+    return await client.GetStringAsync(url);
+}
+```
+
+Call the asynchronous method with `await`:
+
+```csharp
+var html = await GetPageAsync(httpClient, "https://example.com");
+```
+
+Useful rules:
+
+- return `Task` when there is no result
+- return `Task<T>` when there is a result
+- use `await` instead of blocking with `.Result` or `.Wait()`
+- pass a `CancellationToken` when the operation should be cancellable
+- avoid `async void` except for event handlers
+
+For independent operations, `Task.WhenAll` can run them concurrently:
+
+```csharp
+var results = await Task.WhenAll(
+    GetPageAsync(httpClient, "https://example.com/one"),
+    GetPageAsync(httpClient, "https://example.com/two"));
+```
+
+## LINQ
+
+LINQ (Language Integrated Query) lets you filter, transform, sort, group, and aggregate collections.
+
+```csharp
+var names = new[] { "Ada", "Bob", "Ania", "John" };
+
+var result = names
+    .Where(name => name.StartsWith("A", StringComparison.Ordinal))
+    .OrderBy(name => name)
+    .Select(name => name.ToUpperInvariant())
+    .ToList();
+```
+
+Common operators:
+
+- `Where` filters items
+- `Select` transforms items
+- `OrderBy` and `ThenBy` sort items
+- `FirstOrDefault` returns the first item or a default value
+- `Any` checks whether at least one item matches
+- `Count` counts items
+- `GroupBy` groups items by a key
+- `ToList` and `ToArray` materialize the query
+
+Most LINQ queries use deferred execution: the query runs when you enumerate it. Use `ToList()` or `ToArray()` when you need a snapshot or want to execute it immediately.
+
+## Dependency injection
+
+Dependency injection (DI) means a class receives the dependencies it needs instead of creating them internally. In .NET, dependencies are registered in the built-in service container and injected through constructors.
+
+```csharp
+builder.Services.AddScoped<IWeatherService, WeatherService>();
+builder.Services.AddHttpClient();
+```
+
+```csharp
+public sealed class WeatherController(IWeatherService weatherService)
+{
+    public Task<Weather> GetAsync(CancellationToken cancellationToken) =>
+        weatherService.GetAsync(cancellationToken);
+}
+```
+
+Common service lifetimes:
+
+- `AddTransient`: a new instance each time it is requested
+- `AddScoped`: one instance per scope, usually per HTTP request
+- `AddSingleton`: one instance for the lifetime of the application
+
+Avoid injecting a scoped service into a singleton. Also avoid registering stateful or non-thread-safe objects as singletons unless they are designed for concurrent use.
+
+## Logging
+
+For quick local output, use `Console.WriteLine` or `Console.Write`:
+
+```csharp
+Console.WriteLine("Application started");
+Console.Write("Loading...");
+```
+
+For application diagnostics, prefer `ILogger<T>`:
+
+```csharp
+public sealed class PaymentService(ILogger<PaymentService> logger)
+{
+    public void Process(string paymentId)
+    {
+        logger.LogInformation("Processing payment {PaymentId}", paymentId);
+    }
+}
+```
+
+Structured logging keeps values such as `PaymentId` searchable and allows the configured logging provider to format and route them. The provider can write to the console, files, Application Insights, or another cloud logging service.
+
+```csharp
+logger.LogDebug("Request details: {@Request}", request);
+logger.LogWarning("Retrying attempt {Attempt}", attempt);
+logger.LogError(exception, "Payment processing failed for {PaymentId}", paymentId);
+```
+
+Use the appropriate level: `Debug` for diagnostics, `Information` for normal events, `Warning` for recoverable problems, and `Error` for failures. Do not log passwords, tokens, connection strings, or other sensitive data.
+
+## Numeric literals
+
+The suffix controls the type of a numeric literal:
+
+```csharp
+int integer = 42;
+long longInteger = 42L;
+float singlePrecision = 3.14F;
+double doublePrecision = 3.14;   // default for decimal-point literals
+decimal money = 3.14M;
+```
+
+The most common syntax is:
+
+- integer: `42`
+- float: `3.14F` or `3.14f`
+- double: `3.14D` or `3.14d` (`D` is usually omitted)
+- decimal: `3.14M` or `3.14m`
+
+Use `decimal` for financial calculations when decimal precision is required. Use `double` for general floating-point calculations and `float` when lower memory usage or an API specifically requires single precision.
+
+## Verbatim string literals
+
+A verbatim string literal starts with `@`. Backslashes are treated as regular characters, so it is useful for Windows paths and regular expressions. A double quote inside a verbatim string is escaped by doubling it.
+
+```csharp
+var path = @"C:\Projects\MyApp\appsettings.json";
+var quote = @"She said, ""Hello"".";
+```
+
+## String interpolation
+
+String interpolation starts with `$` and lets you put expressions inside `{}`.
+
+```csharp
+var name = "Ada";
+var age = 36;
+var message = $"{name} is {age} years old.";
+```
+
+Interpolation can be combined with a verbatim string. This is useful for paths or multi-line text:
+
+```csharp
+var directory = "Reports";
+var fileName = "summary.csv";
+var fullPath = $@"C:\Exports\{directory}\{fileName}";
+```
+
+Use a colon inside the braces for formatting:
+
+```csharp
+var price = 12.5m;
+var formatted = $"Price: {price:C2}";
+```
+
+## `record` classes
+
+Use a `record` class for data-focused objects where value-based equality is more useful than identity-based equality. Records generate equality, `GetHashCode`, and `ToString` implementations based on their values, and positional records provide init-only properties.
+
+```csharp
+public record User(string Name, string Email);
+
+var first = new User("Ada", "ada@example.com");
+var second = new User("Ada", "ada@example.com");
+
+Console.WriteLine(first == second); // True
+var renamed = first with { Name = "Grace" };
+```
+
+The `with` expression creates a copy with selected values changed. Records are not deeply immutable: a property may still refer to a mutable object. Use a regular `class` when identity, mutable state, or complex lifecycle behavior is central. `record struct` is the value-type alternative.
+
+## Integer and decimal division
+
+The result depends on the operand types:
+
+```csharp
+var integerResult = 5 / 2;       // 2
+var decimalResult = 5m / 2m;     // 2.5
+var doubleResult = 5.0 / 2;      // 2.5
+```
+
+If both operands are integers, C# performs integer division and removes the fractional part. The result is truncated toward zero, including for negative values:
+
+```csharp
+var negativeResult = -7 / 3;      // -2
+var otherResult = 7 / -3;         // -2
+```
+
+The modulo operator `%` returns the remainder. Its sign follows the left-hand operand:
+
+```csharp
+var remainder = 7 % 3;            // 1
+var negativeRemainder = -7 % 3;   // -1
+var otherRemainder = 7 % -3;      // 1
+```
+
+Convert an operand to `decimal`, `double`, or `float` before division when you need a fractional result:
+
+```csharp
+var result = (decimal)5 / 2;      // 2.5
+```
+
+## Regular expressions
+
+Regular expressions (regex) describe text patterns. Use `Regex.IsMatch` to check a string and `Regex.Match` or `Regex.Matches` to extract values.
+
+```csharp
+using System.Text.RegularExpressions;
+
+var input = "Contact: ada@example.com";
+var emailPattern = @"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}";
+
+var containsEmail = Regex.IsMatch(input, emailPattern);
+var email = Regex.Match(input, emailPattern).Value;
+```
+
+Useful regex building blocks include `\d` for a digit, `\w` for a word character, `+` for one or more characters, `*` for zero or more, and `^` and `$` for the start and end of the input. For user input, validate the complete value and consider a timeout for patterns that may process untrusted text.
+
+## Casting decimal or float to int
+
+Casting a `decimal`, `double`, or `float` to `int` removes the fractional part by truncating toward zero. It does not round to the nearest integer.
+
+```csharp
+int positiveDecimal = (int)12.9m;  // 12
+int negativeDecimal = (int)-12.9m; // -12
+
+int positiveFloat = (int)12.9f;     // 12
+int negativeFloat = (int)-12.9f;   // -12
+```
+
+Use `Math.Round`, `Math.Floor`, or `Math.Ceiling` when a specific rounding rule is required:
+
+```csharp
+var rounded = (int)Math.Round(12.9m); // 13
+```
+
+If the value is outside the `int` range, use a checked conversion when overflow should be detected:
+
+```csharp
+var value = checked((int)largeNumber);
+```
+
+## String slicing
+
+C# supports range syntax for strings and other indexable sequences.
+
+```csharp
+var value = "Hello world";
+
+var firstFive = value[..5];   // "Hello"
+var fromThird = value[2..];    // "llo world"
+var middle = value[2..7];     // "llo w"
+var lastTwo = value[^2..];    // "ld"
+```
+
+Some useful patterns:
+
+- `[..n]` means "from the start up to index `n`"
+- `[n..]` means "from index `n` to the end"
+- `[^n..]` counts from the end
+
+Be careful with indexes:
+
+- the start index is inclusive
+- the end index is exclusive
+- invalid ranges throw at runtime
+
+If you just need a quick substring, slicing is often cleaner than `Substring(...)`.
+
+## Basic .NET CLI commands
+
+The .NET CLI is used to create, build, run, test, and manage .NET projects.
+
+```bash
+dotnet --info
+dotnet new console -o MyConsoleApp
+cd MyConsoleApp
+dotnet run
+dotnet build
+dotnet test
+```
+
+Useful project and solution commands:
+
+```bash
+dotnet new webapi -o MyApi
+dotnet new classlib -o MyLibrary
+dotnet new sln -n MyApp
+dotnet sln MyApp.sln add MyConsoleApp/MyConsoleApp.csproj
+dotnet add package Newtonsoft.Json
+dotnet restore
+```
+
+Common options:
+
+- `-o` or `--output` chooses the output directory
+- `-n` or `--name` sets the project or solution name
+- `--framework` selects a target framework when the template supports it
+- `--configuration Release` builds or runs using the Release configuration
+
+For example, create a console project in a new directory, then run it:
+
+```bash
+dotnet new console -o MyConsoleApp
+dotnet run --project MyConsoleApp
+```
+
+## Configuration in .NET
+
+Most .NET apps use the built-in configuration system.
+
+Typical sources include:
+
+- `appsettings.json`
+- `appsettings.Development.json`
+- environment variables
+- user secrets in local development
+- command-line arguments
+
+### `appsettings.json`
+
+```json
+{
+  "MySettings": {
+    "ApiUrl": "https://api.example.com",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+### Reading configuration
+
+In `Program.cs`, you can read values directly:
+
+```csharp
+var apiUrl = builder.Configuration["MySettings:ApiUrl"];
+```
+
+Or bind them to a typed options class:
+
+```csharp
+public sealed class MySettings
+{
+    public string ApiUrl { get; set; } = "";
+    public int TimeoutSeconds { get; set; }
+}
+```
+
+```csharp
+builder.Services
+    .AddOptions<MySettings>()
+    .Bind(builder.Configuration.GetSection("MySettings"));
+```
+
+Then inject `IOptions<MySettings>` or `IOptionsMonitor<MySettings>` where needed.
+
+### Environment variables
+
+Environment variables are great for secrets and deployment-specific values.
+
+In .NET configuration, nested keys usually use `__` as a separator:
+
+```bash
+MySettings__ApiUrl=https://api.staging.example.com
+MySettings__TimeoutSeconds=60
+```
+
+That maps to:
+
+```json
+{
+  "MySettings": {
+    "ApiUrl": "...",
+    "TimeoutSeconds": 60
+  }
+}
+```
+
+### Practical rule
+
+- use `appsettings.json` for defaults and non-secret configuration
+- use environment variables for secrets and environment-specific overrides
+- keep local developer secrets out of source control
+
+## .NET solution vs project
+
+This is a common point of confusion.
+
+### Project
+
+A project is one buildable unit, usually a `.csproj` file.
+
+Examples:
+
+- a web API
+- a class library
+- a test project
+- a console app
+
+The project defines things like:
+
+- target framework
+- package references
+- compile items
+- build settings
+- output assembly
+
+### Solution
+
+A solution is a container for one or more projects, usually a `.sln` file.
+
+It helps you:
+
+- group related projects together
+- open multiple projects in Visual Studio or Rider
+- manage cross-project development in one place
+
+### Simple mental model
+
+- project = what gets built
+- solution = how related projects are organized
+
+### Example structure
+
+```text
+MyApp.sln
+src/
+  MyApp.Api/MyApp.Api.csproj
+  MyApp.Core/MyApp.Core.csproj
+tests/
+  MyApp.Tests/MyApp.Tests.csproj
+```
+
+In this setup:
+
+- `MyApp.Api` might be the startup app
+- `MyApp.Core` might hold business logic
+- `MyApp.Tests` might reference both for testing
+
+## A few more handy C# reminders
+
+```csharp
+var name = "Codex";
+var length = name.Length;
+
+if (name is not null)
+{
+    Console.WriteLine(name.ToUpperInvariant());
+}
+```
+
+Useful everyday patterns:
+
+- `var` for obvious local types
+- pattern matching with `is`
+- `record` types for immutable data
+- `using var` for disposable objects
+
+## Rule of thumb
+
+If you are writing C# regularly, it helps to keep these three ideas separate:
+
+- syntax features like `out var` and slicing
+- configuration sources like `appsettings.json` and environment variables
+- build structure like solutions and projects
+
+Once those are clear, a lot of .NET code starts to feel much more predictable.

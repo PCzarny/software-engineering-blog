@@ -1,0 +1,295 @@
+---
+title: "Java Cheat Sheet"
+description: "A practical Java cheat sheet covering common syntax, collections, streams, exceptions, records, and everyday language features."
+tags:
+  - java
+  - cheatsheet
+  - reference
+createdAt: "2026-08-25T22:12:00+02:00"
+lastUpdatedAt: "2026-08-25T22:24:43+02:00"
+---
+
+# Java Cheat Sheet
+
+## Variables and type inference
+
+Use explicit types when they improve clarity. Use `var` for local variables when the type is obvious from the initializer.
+
+```java
+String name = "Ada";
+var count = 3; // inferred as int
+final double taxRate = 0.23;
+```
+
+`var` is available only for local variables and must have an initializer. It does not make Java dynamically typed.
+
+## Strings
+
+Strings are immutable. Use text blocks for multi-line strings and `formatted` or `String.format` for formatting.
+
+```java
+String greeting = "Hello, " + name;
+String json = """
+        {"name": "Ada"}
+        """;
+String message = "Hello, %s".formatted(name);
+```
+
+Use `equals` to compare string contents, not `==`:
+
+```java
+if (name.equals("Ada")) {
+    System.out.println("Matched");
+}
+```
+
+## Classes and constructors
+
+```java
+public class User {
+    private final String name;
+
+    public User(String name) {
+        this.name = name;
+    }
+
+    public String getName() {
+        return name;
+    }
+}
+```
+
+Use `private` fields and expose behavior through methods. Add `final` when a field should be assigned only once.
+
+## `record` classes
+
+Use a `record` for a small, data-focused immutable value. A record automatically provides private final component fields, accessors, a canonical constructor, and value-based `equals`, `hashCode`, and `toString` implementations.
+
+```java
+public record User(String name, String email) {}
+
+var user = new User("Ada", "ada@example.com");
+System.out.println(user.name()); // Ada
+```
+
+Records are implicitly `final`, cannot extend another class, and are shallowly immutable: a component can still refer to a mutable object. Use a regular class when the object has identity, mutable state, or complex lifecycle behavior.
+
+Validate or normalize components with a compact constructor:
+
+```java
+public record Percentage(int value) {
+    public Percentage {
+        if (value < 0 || value > 100) {
+            throw new IllegalArgumentException("Value must be 0-100");
+        }
+    }
+}
+```
+
+## Collections
+
+```java
+var names = List.of("Ada", "Grace", "Linus");
+var mutableNames = new ArrayList<>(names);
+var scores = Map.of("Ada", 10, "Grace", 9);
+
+for (String person : names) {
+    System.out.println(person);
+}
+```
+
+Common choices:
+
+- `List` preserves order and allows duplicates
+- `Set` stores unique values
+- `Map` stores key-value pairs
+- `List.of` and `Map.of` create unmodifiable collections
+
+## Collection pipelines and streams
+
+A stream lets you describe a pipeline that reads elements from a collection, transforms them, and optionally produces a result:
+
+```java
+var result = names.stream()
+        .filter(name -> name.length() > 3)
+        .map(String::toUpperCase)
+        .sorted()
+        .toList();
+```
+
+The pipeline above means: keep names longer than three characters, convert them to uppercase, sort them, and create a new list.
+
+### Common stream operations
+
+| Operation | Type | What it does |
+|---|---|---|
+| `filter` | Intermediate | Keeps elements that match a condition |
+| `map` | Intermediate | Converts each element to another value |
+| `sorted` | Intermediate | Sorts the elements |
+| `distinct` | Intermediate | Removes duplicate elements |
+| `forEach` | Terminal | Performs an action for every element |
+| `toList` | Terminal | Creates an unmodifiable list from the stream |
+| `collect` | Terminal | Accumulates elements into a collection or another result |
+| `count` | Terminal | Counts the elements |
+
+Intermediate operations are lazy: they do not run until a terminal operation is called. Streams do not change the original collection unless the code inside the pipeline explicitly mutates it.
+
+`filter` selects elements without changing their type:
+
+```java
+var longNames = names.stream()
+        .filter(name -> name.length() > 3)
+        .toList();
+```
+
+`map` transforms every remaining element and may change its type:
+
+```java
+var nameLengths = names.stream()
+        .map(String::length)
+        .toList(); // List<Integer>
+```
+
+`forEach` is useful when the final action is a side effect, such as printing or sending an event. It does not produce a new collection:
+
+```java
+names.stream()
+        .filter(name -> name.startsWith("A"))
+        .forEach(System.out::println);
+```
+
+Use `toList()` when you simply need the stream elements as a list. Use `collect` when you need a different result, such as a mutable list, set, or grouped map:
+
+```java
+import java.util.Set;
+import java.util.stream.Collectors;
+
+Set<String> uniqueNames = names.stream()
+        .collect(Collectors.toSet());
+
+var namesByLength = names.stream()
+        .collect(Collectors.groupingBy(String::length));
+```
+
+For simple pipelines, prefer `toList()` over `collect(Collectors.toList())`. `collect` is more flexible when you need a specific collector or grouping operation.
+
+## Optional
+
+Use `Optional` to represent a value that may be missing in return types.
+
+```java
+Optional<String> nickname = Optional.ofNullable(input);
+String value = nickname.orElse("Unknown");
+```
+
+Avoid calling `get()` without checking whether a value exists. Prefer `orElse`, `orElseGet`, `orElseThrow`, `map`, and `ifPresent`.
+
+## Exceptions
+
+```java
+try {
+    Files.readString(Path.of("config.json"));
+} catch (IOException exception) {
+    throw new UncheckedIOException("Could not read config", exception);
+}
+```
+
+Use checked exceptions when callers can reasonably recover. Use unchecked exceptions for programming errors or failures that cannot be handled meaningfully at the current level. Add context when rethrowing an exception.
+
+## `final`, `sealed`, and `@Override`
+
+```java
+final class Receipt {}
+
+sealed interface Payment permits CardPayment {}
+final class CardPayment implements Payment {}
+```
+
+`final` allows no subclasses, while `sealed` allows only the explicitly permitted subclasses. `@Override` is recommended when replacing an inherited method: it does not enable polymorphism, but it lets the compiler catch a misspelled or mismatched method name.
+
+```java
+class Dog extends Animal {
+    @Override
+    void speak() { System.out.println("Dog"); }
+}
+```
+
+## Lambdas and method references
+
+```java
+names.forEach(name -> System.out.println(name));
+names.forEach(System.out::println);
+```
+
+`System.out.println` is a method call. It executes immediately and needs an argument:
+
+```java
+System.out.println("Hello"); // prints now
+```
+
+`System.out::println` is a method reference. It passes the `println` method as a value so another method can call it later. In this example, it is equivalent to the lambda `name -> System.out.println(name)`:
+
+```java
+names.forEach(System.out::println);
+names.forEach(name -> System.out.println(name));
+```
+
+You can use `System.out.println` with collection manipulation, but the form depends on what you are doing:
+
+```java
+names.forEach(System.out::println); // print each item
+
+names.stream()
+        .filter(name -> name.length() > 3)
+        .forEach(System.out::println); // print filtered items
+```
+
+Use `println` with `forEach` when printing is the final action. It cannot be used directly with `map`, because `map` expects a value to be returned and `println` returns `void`. Use `peek(System.out::println)` only for temporary stream debugging, since `peek` is lazy and should not contain important application logic.
+
+## Variable-length method parameters (`...`)
+
+Three dots after a parameter type declare a varargs parameter. The method can receive zero or more values, and Java exposes them inside the method as an array.
+
+```java
+static int sum(int... numbers) {
+    int total = 0;
+    for (int number : numbers) {
+        total += number;
+    }
+    return total;
+}
+
+sum();                 // 0
+sum(1, 2, 3);          // 6
+sum(new int[]{4, 5}); // arrays work too
+```
+
+Only the last parameter can be varargs, and a method can have only one varargs parameter:
+
+```java
+static void log(String label, String... messages) {}
+```
+
+At the call site, varargs are convenient, but the compiler creates an array. Avoid them in performance-sensitive code with many calls, or pass an existing collection when the values are already collected.
+
+## Common modifiers
+
+| Modifier | Meaning |
+|---|---|
+| `public` | Accessible from any package |
+| `private` | Accessible only inside the declaring class |
+| `protected` | Accessible in the same package and in subclasses |
+| `static` | Belongs to the class, not an instance |
+| `abstract` | Requires a subclass to provide an implementation |
+| `final` | Prevents reassignment, overriding, or inheritance depending on its target |
+| `synchronized` | Coordinates access to a method or block between threads |
+
+## Useful command-line commands
+
+```bash
+javac Main.java       # compile
+java Main             # run the compiled class
+java --version        # show the installed Java version
+```
+
+For a project, use the build tool’s commands, such as `./mvnw test` for Maven or `./gradlew test` for Gradle.

@@ -1,0 +1,194 @@
+---
+title: "RAG Explained: From Concept to Working Node.js Implementation"
+description: "A practical walkthrough of Retrieval-Augmented Generation — what it is, how to implement it with chunking, pgvector, and source citations, and the key architectural decisions behind it."
+tags:
+  - rag
+  - nodejs
+  - llm
+  - architecture
+  - ai
+createdAt: "2026-08-16T15:00:00+02:00"
+lastUpdatedAt: "2026-08-16T16:30:00+02:00"
+---
+
+# RAG Explained: From Concept to Working Node.js Implementation
+
+Retrieval-Augmented Generation (RAG) is a technique that connects an LLM to an external knowledge source, retrieving relevant information _before_ generating a response — rather than relying solely on what the model learned during training.
+
+## Why RAG matters
+
+LLMs have two structural limitations: their knowledge is frozen at training time, and their context window is finite. RAG separates **knowledge** from **reasoning** — the model doesn't need to "remember" facts, just retrieve and reason over them. This gives you:
+
+- **Freshness** — update the knowledge base instead of retraining the model
+- **Verifiability** — answers can be backed by cited sources
+- **Fewer hallucinations** — generation is grounded in retrieved context, not memory
+
+## How it works
+
+1. **Retrieval** — the query is embedded and compared against a vector database to find the most relevant chunks
+2. **Augmentation** — those chunks are injected into the prompt alongside the original question
+3. **Generation** — the LLM produces an answer grounded in the provided context
+
+Typical stack: an embedding model, a vector store (Pinecone, Weaviate, pgvector), and an LLM as the generation layer.
+
+## Building it: three components
+
+**1. Chunking.** Documents need to be split into smaller pieces before embedding. Splitting by sentence boundaries (rather than a fixed character count) avoids cutting off mid-thought, and adding a small overlap between chunks preserves context across chunk boundaries.
+
+**2. A real vector store.** For a Node.js stack, pgvector (a Postgres extension) is a strong default — it's plain SQL, requires no new infrastructure if you're already on Postgres, and works locally or on Supabase/Neon. Similarity search is a single query using the `<=>` cosine-distance operator, with an HNSW index for speed at scale:
+
+```sql
+CREATE TABLE document_chunks (
+  id SERIAL PRIMARY KEY,
+  text TEXT NOT NULL,
+  source TEXT NOT NULL,
+  embedding VECTOR(1536)
+);
+
+CREATE INDEX ON document_chunks
+  USING hnsw (embedding vector_cosine_ops);
+```
+
+**3. Source citations.** Two levels work well together: prompting the model to reference sources inline (`[1]`, `[2]`) for a self-citing answer, and separately returning a deduplicated list of matched sources (title, origin, similarity score) for the UI to render as links — independent of whether the model actually referenced each one in text.
+
+## Architectural decisions
+
+RAG systems split into two independent pipelines with very different requirements:
+
+- **Indexing (offline/batch):** parse → chunk → embed → store. Runs once or on a schedule.
+- **Querying (online/real-time):** embed query → retrieve top-K → build prompt → generate. Needs to be fast — users are waiting.
+
+Key decisions to make along the way:
+
+- **Chunking strategy** — fixed-size vs. semantic (by heading/paragraph) vs. recursive. _Recursive_ splitting tries a sequence of separators from coarse to fine (section → paragraph → sentence), falling back to a smaller separator only when a piece is still too big — it keeps structurally related text together instead of cutting at an arbitrary character count. Whichever strategy you pick, add a small **overlap** (e.g. the last 50 characters of one chunk repeated at the start of the next) so information sitting right at a chunk boundary doesn't get orphaned from its context. Chunk size itself is a trade-off: too small loses context, too large dilutes retrieval relevance and wastes context window.
+- **Vector store choice** — dedicated stores (Pinecone, Weaviate, Qdrant) scale further and offer built-in metadata filtering; extensions like pgvector reduce infrastructure if you already run Postgres; in-memory is prototype-only.
+- **Retrieval strategy** — **semantic search** compares embeddings by meaning, so it finds conceptually related text even when the wording differs, but it struggles with exact names, numbers, and acronyms. **Keyword search** (e.g. BM25) matches literal terms and is better at exactly those cases. **Hybrid search** runs both and merges the results, covering each other's blind spots. **Re-ranking** is an optional extra pass: a second, more expensive model (e.g. Cohere Rerank) re-scores the top candidates from the first-stage retrieval for relevance, since vector similarity is only a rough proxy for "is this actually a good match."
+- **Context granularity** — how many chunks (top-K) to include. Too few starves the model of information; too many risks the "lost in the middle" effect where LLMs underuse information buried in a long context. **Parent-child chunking** is a common fix: index small, precise chunks for matching (so search stays accurate), but when a child chunk matches, pull its larger parent section into the prompt — you get precise retrieval and generous context at the same time.
+
+## A working example
+
+Here's a small end-to-end implementation using Node.js, OpenAI embeddings, and pgvector. The full project — including `package.json`, `schema.sql`, and a README — is available at [rag-example](../rag-example) below; these are the key pieces worth understanding.
+
+**Chunking with overlap.** Splits on sentence boundaries and seeds each new chunk with the tail of the previous one:
+
+```js
+export function chunkText(text, { chunkSize = 500, overlap = 50 } = {}) {
+  const sentences = text.replace(/\s+/g, " ").split(/(?<=[.!?])\s+/);
+  const chunks = [];
+  let current = "";
+
+  for (const sentence of sentences) {
+    if ((current + " " + sentence).length > chunkSize) {
+      if (current) chunks.push(current.trim());
+      const overlapText = current.slice(-overlap); // <- the overlap
+      current = overlapText + " " + sentence;
+    } else {
+      current += " " + sentence;
+    }
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks;
+}
+```
+
+**Storage and search with pgvector.** The schema includes an `is_current` flag for chunk versioning, and search filters on it so stale re-indexed content never surfaces:
+
+```sql
+CREATE TABLE document_chunks (
+  id SERIAL PRIMARY KEY,
+  text TEXT NOT NULL,
+  source TEXT NOT NULL,
+  doc_version INT NOT NULL DEFAULT 1,
+  is_current BOOLEAN NOT NULL DEFAULT true,
+  embedding VECTOR(1536)
+);
+
+CREATE INDEX ON document_chunks USING hnsw (embedding vector_cosine_ops);
+```
+
+```js
+export async function searchSimilarChunks(queryEmbedding, topK = 4) {
+  const vectorLiteral = `[${queryEmbedding.join(",")}]`;
+  const { rows } = await pool.query(
+    `SELECT text, source, title, 1 - (embedding <=> $1) AS similarity
+     FROM document_chunks
+     WHERE is_current = true
+     ORDER BY embedding <=> $1
+     LIMIT $2`,
+    [vectorLiteral, topK],
+  );
+  return rows;
+}
+```
+
+**Re-indexing with versioning.** Before writing new chunks for a document, the old ones are marked superseded rather than deleted — kept for history, excluded from search:
+
+```js
+export async function supersedeChunks(source) {
+  await pool.query(
+    `UPDATE document_chunks SET is_current = false WHERE source = $1 AND is_current = true`,
+    [source],
+  );
+}
+```
+
+**Answering with cited sources.** The prompt asks the model to cite inline, and the sources are also returned separately so the UI can render them regardless of what the model included in the text:
+
+```js
+export async function askQuestion(query) {
+  const queryEmbedding = await embed(query);
+  const matches = await searchSimilarChunks(queryEmbedding, 4);
+
+  const context = matches
+    .map((m, i) => `[${i + 1}] (${m.source}) ${m.text}`)
+    .join("\n\n");
+
+  const prompt = `
+Answer the question using only the context below.
+Add the source number in square brackets after each claim, e.g. [1].
+If the answer isn't in the context, say you don't know.
+
+Context:
+${context}
+
+Question: ${query}
+`;
+
+  const completion = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const sources = [
+    ...new Map(
+      matches.map((m, i) => [
+        m.source,
+        {
+          index: i + 1,
+          source: m.source,
+          title: m.title,
+          similarity: m.similarity,
+        },
+      ]),
+    ).values(),
+  ];
+
+  return { answer: completion.choices[0].message.content, sources };
+}
+```
+
+Run it with `npm install`, apply `schema.sql` to a Postgres database with the pgvector extension, then `OPENAI_API_KEY=... DATABASE_URL=... npm start`.
+
+## Beyond basic RAG
+
+- **Agentic RAG** — the model decides when and how many times to query the knowledge base, useful for multi-part questions
+- **GraphRAG** — retrieval based on a graph of entity relationships rather than pure similarity, better for questions spanning multiple documents
+- **Multi-hop retrieval** — breaking a complex question into sub-questions, each with its own retrieval step
+
+## Common pitfalls
+
+- Skipping evaluation — retrieval precision/recall and answer faithfulness need real metrics, not gut-checks
+- Ignoring document updates/deletions — stale chunks silently degrade answer quality. Basic **chunk versioning** helps: tag chunks with a document version (or an `is_current` flag) and mark old ones superseded when you re-index, so search only ever hits the latest version instead of mixing old and new facts.
+- Chunks with weak metadata (no title/section) — makes citations and debugging harder
+
+RAG's core idea is simple, but the engineering details — chunking, retrieval quality, context management — are where most of the real work happens.

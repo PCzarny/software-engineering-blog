@@ -1,0 +1,254 @@
+---
+title: "Enums and Switch: TypeScript vs Java vs C#"
+description: "A cross-language comparison of enum types and switch expressions in TypeScript, Java, and C#, with practical examples."
+tags:
+  - java
+  - typescript
+  - csharp
+  - enums
+  - switch
+createdAt: "2026-08-22T12:00:00+02:00"
+lastUpdatedAt: "2026-08-22T12:00:00+02:00"
+---
+
+# Enums and Switch: TypeScript vs Java vs C#
+
+## Enums
+
+### Basic syntax
+
+All three languages support basic enums, but the conventions differ:
+
+```ts
+// TypeScript — camelCase values, numeric or string backed
+enum Direction { North, South, East, West }
+enum HttpStatus { Ok = 200, NotFound = 404 }
+```
+
+```java
+// Java — SCREAMING_SNAKE_CASE, enums are full classes
+enum Direction { NORTH, SOUTH, EAST, WEST }
+```
+
+```csharp
+// C# — PascalCase for both type and constants
+enum Direction { North, South, East, West }
+enum HttpStatus { Ok = 200, NotFound = 404 }
+```
+
+---
+
+### TypeScript: named values, nothing more
+
+TypeScript enums are essentially named numbers or strings at runtime. They can't have methods or fields.
+
+```ts
+enum Direction { North, South, East, West }
+
+Direction.North        // 0
+Direction[0]           // "North" (reverse mapping for numeric enums)
+```
+
+---
+
+### Java: enums are full classes
+
+This is the biggest differentiator. Every Java enum is a class, and each constant is an instance of it.
+
+**Fields and constructors:**
+
+```java
+enum Planet {
+    MERCURY(3.303e+23, 2.4397e6),
+    EARTH(5.976e+24, 6.37814e6);
+
+    private final double mass;
+    private final double radius;
+
+    Planet(double mass, double radius) {
+        this.mass = mass;
+        this.radius = radius;
+    }
+
+    double surfaceGravity() {
+        final double G = 6.67300E-11;
+        return G * mass / (radius * radius);
+    }
+}
+
+Planet.EARTH.surfaceGravity(); // works!
+```
+
+**Abstract methods per constant:**
+
+```java
+enum Operation {
+    PLUS   { public int apply(int x, int y) { return x + y; } },
+    MINUS  { public int apply(int x, int y) { return x - y; } };
+
+    public abstract int apply(int x, int y);
+}
+```
+
+**Built-in utility methods:**
+
+```java
+Direction.NORTH.name()       // "NORTH"
+Direction.NORTH.ordinal()    // 0
+Direction.valueOf("SOUTH")   // Direction.SOUTH
+Direction.values()           // Direction[] — all constants
+```
+
+**Enums can implement interfaces:**
+
+```java
+interface Describable { String describe(); }
+
+enum Season implements Describable {
+    SPRING, SUMMER, AUTUMN, WINTER;
+
+    public String describe() { return "I am " + this.name(); }
+}
+```
+
+---
+
+### C#: typed integers with extension methods
+
+C# enums are closer to TypeScript — they're named integers, not classes. You can't add methods directly, but **extension methods** are the idiomatic workaround:
+
+```csharp
+enum Season { Spring, Summer, Autumn, Winter }
+
+static class SeasonExtensions {
+    public static string Describe(this Season s) => s switch {
+        Season.Spring => "Warm and rainy",
+        Season.Summer => "Hot and sunny",
+        _             => "Cold"
+    };
+}
+
+Season.Spring.Describe(); // "Warm and rainy"
+```
+
+**C#-exclusive: `[Flags]` enums** for bitwise combinations:
+
+```csharp
+[Flags]
+enum Permissions { None = 0, Read = 1, Write = 2, Execute = 4 }
+
+Permissions p = Permissions.Read | Permissions.Write;
+p.HasFlag(Permissions.Read);    // true
+p.HasFlag(Permissions.Execute); // false
+```
+
+Java's equivalent is `EnumSet`; TypeScript has no built-in equivalent.
+
+---
+
+## Switch
+
+### Traditional switch (all three languages)
+
+All three share the same C-style syntax with fall-through behavior — `break` is required to prevent it:
+
+```java
+switch (day) {
+    case 1:
+        System.out.println("Monday");
+        break;
+    case 2:
+        System.out.println("Tuesday");
+        break;
+    default:
+        System.out.println("Other");
+        break;
+}
+```
+
+Forget `break` and execution falls through to the next case — a common source of bugs.
+
+---
+
+### Modern switch expressions
+
+**Java (14+):** uses `->`, variable comes after `switch`:
+
+```java
+String name = switch (day) {
+    case 1 -> "Monday";
+    case 2 -> "Tuesday";
+    case 1, 2, 3, 4, 5 -> "Weekday";  // multiple values per case
+    default -> "Other";
+};
+```
+
+For multi-line cases, use `yield` (the switch-specific return):
+
+```java
+String result = switch (day) {
+    case 1 -> "Monday";
+    case 2 -> {
+        String msg = "It's Tuesday";
+        System.out.println(msg);
+        yield msg;
+    }
+    default -> "Other";
+};
+```
+
+**C# (8+):** variable comes *before* `switch`, uses `_` for default:
+
+```csharp
+string name = day switch {
+    1 => "Monday",
+    2 => "Tuesday",
+    _ => "Other"       // _ replaces "default"
+};
+```
+
+---
+
+### Pattern matching in switch — C# goes further
+
+C# supports matching on types and conditions, with no direct Java or TypeScript equivalent:
+
+```csharp
+string description = shape switch {
+    Circle c when c.Radius > 10 => "Big circle",
+    Circle c                    => $"Circle r={c.Radius}",
+    Rectangle r                 => $"Rect {r.Width}x{r.Height}",
+    null                        => "Nothing",
+    _                           => "Unknown"
+};
+```
+
+**Property patterns** allow destructuring inline:
+
+```csharp
+string quadrant = point switch {
+    { X: > 0, Y: > 0 } => "First quadrant",
+    { X: < 0, Y: > 0 } => "Second quadrant",
+    { X: 0, Y: 0 }     => "Origin",
+    _                   => "Elsewhere"
+};
+```
+
+---
+
+## Summary
+
+| Feature | TypeScript | Java | C# |
+|---|---|---|---|
+| Enums are classes | ❌ | ✅ | ❌ |
+| Enum methods/fields | ❌ | ✅ | via extensions |
+| Custom int values | ✅ | via field | ✅ |
+| Flags/bitwise enums | ❌ | via `EnumSet` | ✅ `[Flags]` |
+| Switch expression | ❌ | ✅ Java 14+ | ✅ C# 8+ |
+| Pattern matching in switch | partial | partial | ✅ strong |
+| Switch exhaustiveness check | ✅ (unions) | ✅ (enums) | ✅ (with warnings) |
+
+**Mental models:**
+- **TypeScript** — enums are named values; switch is inherited from JS
+- **Java** — enums are full class instances; switch expressions are clean and exhaustive
+- **C#** — enums are typed integers; switch expressions have Java-level cleanliness plus powerful pattern matching
