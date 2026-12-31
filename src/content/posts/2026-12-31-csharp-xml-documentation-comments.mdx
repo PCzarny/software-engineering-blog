@@ -1,0 +1,185 @@
+---
+title: "/// <summary> in C#: XML documentation comments"
+description: "What the /// <summary> syntax does in .NET, which tags are worth knowing, and how to get the compiler to check your docs"
+tags:
+  - csharp
+  - dotnet
+  - documentation
+createdAt: "2026-12-31T19:00:00+01:00"
+lastUpdatedAt: "2026-12-31T19:00:00+01:00"
+---
+
+# `/// <summary>` in C#
+
+A comment that starts with three slashes is an XML documentation comment. It describes the type or member directly below it, in a format that tools can read.
+
+```csharp
+/// <summary>
+/// Calculates the total price including tax.
+/// </summary>
+public decimal GetTotal(decimal net, decimal taxRate) => net * (1 + taxRate);
+```
+
+The short version:
+
+- `//` is a note for people reading the source
+- `///` is documentation for people calling the code
+- your IDE shows it when you hover over the member or call it
+- the compiler can export it to an XML file and check it for mistakes
+- it has no effect on how the code runs
+
+In Visual Studio, Rider, and VS Code with the C# extension, typing `///` above a member generates the skeleton for you.
+
+## The tags you will use most
+
+```csharp
+/// <summary>
+/// Finds a user by email address.
+/// </summary>
+/// <param name="email">The address to look up. Case is ignored.</param>
+/// <returns>The matching user, or <see langword="null"/> if there is none.</returns>
+/// <exception cref="ArgumentException">
+/// <paramref name="email"/> is empty or whitespace.
+/// </exception>
+public User? FindByEmail(string email)
+{
+    if (string.IsNullOrWhiteSpace(email))
+        throw new ArgumentException("Email is required.", nameof(email));
+
+    return _users.FirstOrDefault(
+        u => u.Email.Equals(email, StringComparison.OrdinalIgnoreCase));
+}
+```
+
+- `<summary>`: what the member does, in a sentence or two
+- `<param>`: what a parameter means, matched by `name`
+- `<returns>`: what comes back, including edge cases
+- `<exception>`: what can be thrown, and when
+- `<remarks>`: longer background that does not fit in the summary
+- `<example>`: a usage sample, usually with a `<code>` block inside
+- `<typeparam>`: what a generic type parameter stands for
+- `<value>`: what a property represents
+
+## Links and formatting
+
+Inside those tags, you can refer to other code:
+
+- `<see cref="User"/>` links to a type or member
+- `<see href="https://example.com">text</see>` links to a web page
+- `<see langword="null"/>` marks a C# keyword
+- `<paramref name="email"/>` refers to a parameter
+- `<c>text</c>` formats inline code, and `<code>` formats a block
+- `<para>` starts a new paragraph
+
+Prefer `cref` over writing a type name as plain text. The compiler can check it, and rename refactoring can update it.
+
+Line breaks in the source do not create line breaks in the tooltip. Use `<para>` or `<br/>` when you need one.
+
+## Escaping special characters
+
+The content must be valid XML, so `<` and `&` need escaping:
+
+```csharp
+/// <summary>
+/// Returns true when the value is &lt; 10 &amp; positive.
+/// </summary>
+```
+
+Generics have the same problem inside `cref`. Use curly braces instead of angle brackets:
+
+```csharp
+/// <summary>
+/// Wraps a <see cref="List{T}"/> of users.
+/// </summary>
+```
+
+## Avoid copying docs with `<inheritdoc/>`
+
+Document the interface once, then inherit the text in the implementation:
+
+```csharp
+public interface IClock
+{
+    /// <summary>
+    /// Gets the current time in UTC.
+    /// </summary>
+    DateTimeOffset Now { get; }
+}
+
+public class SystemClock : IClock
+{
+    /// <inheritdoc/>
+    public DateTimeOffset Now => DateTimeOffset.UtcNow;
+}
+```
+
+It also works for overridden members of a base class. Add a `cref` to inherit from a specific member.
+
+## Turning on the XML file
+
+IDE tooltips within your own solution work without any setup. To export the comments, add this to the `.csproj` file:
+
+```xml
+<PropertyGroup>
+  <GenerateDocumentationFile>true</GenerateDocumentationFile>
+</PropertyGroup>
+```
+
+The build then writes `YourProject.xml` next to `YourProject.dll`. This matters in three cases:
+
+- **NuGet packages:** `dotnet pack` includes the file, so people using your package see your docs in their IDE
+- **Documentation sites:** tools such as DocFX generate reference pages from it
+- **OpenAPI:** from .NET 10, the built-in ASP.NET Core OpenAPI support can use your comments as endpoint and schema descriptions
+
+## What the compiler checks
+
+The same setting makes the compiler report documentation problems:
+
+- `CS1591`: a publicly visible member has no documentation
+- `CS1570`: the comment is not valid XML
+- `CS1572`: a `<param>` names a parameter that does not exist
+- `CS1573`: some parameters are documented, but this one is not
+- `CS1574`: a `cref` points to something that cannot be found
+
+`CS1591` gets noisy in application code, where most public types are never used outside the project. You can silence it and keep the others:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);CS1591</NoWarn>
+</PropertyGroup>
+```
+
+For a library you publish, leave it on.
+
+## Write what the signature does not say
+
+This comment adds nothing:
+
+```csharp
+/// <summary>
+/// Gets the timeout.
+/// </summary>
+public int Timeout { get; set; }
+```
+
+This one answers the questions a caller would have:
+
+```csharp
+/// <summary>
+/// How long to wait for a response, in milliseconds. Use 0 to wait forever.
+/// </summary>
+public int Timeout { get; set; }
+```
+
+Units, valid ranges, null behavior, side effects, and exceptions are all worth writing down. If the name and type already say everything, skip the comment.
+
+## Rule of thumb
+
+- public library API: document everything, and keep `CS1591` on
+- shared code inside an application: document whatever would surprise the caller
+- private helpers: a clear name is usually enough
+
+## Further reading
+
+- [Recommended XML tags for C# documentation comments](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/xmldoc/recommended-tags)
+- [XML documentation comments in ASP.NET Core OpenAPI](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/openapi-comments)
